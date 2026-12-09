@@ -1,3 +1,4 @@
+// STEP 40: リーグ戦のExcel投球別URL（Center Link / Catcher Link）を優先し、未入力は従来の手動同期へフォールバック。投手検索にイニング絞り込みを追加。
 // STEP 39: 野手・投手とも再生可能なアングルが1つ以上ある投球だけを検索結果に表示。候補とカレンダーも動画ありに限定。
 // STEP 38: 入口のタイトル下の説明を削除。投手アイコンはユーザー提供の実写野球ボール写真（WebP内蔵）に変更。
 // STEP 37: 入口の選択カードから説明文を削除し、野手=バット・投手=野球ボールのSVGイラストに変更。
@@ -196,7 +197,8 @@ function normalizeRows(table, category) {
     const missing=required.filter(k=>!headers.includes(k));
     if(missing.length) throw new Error('CSVの区分または形式が違います。不足列：'+missing.join('、'));
     if(isPractice(category) && !headers.includes('ネット裏')) throw new Error('OP戦・紅白戦用のCSVを選択してください（ネット裏列が必要）。');
-    if(category==='league' && headers.includes('ネット裏')) throw new Error('リーグ戦用のCSVを選択してください。');
+    // リーグ戦もExcel上の各投球へのYouTubeリンク（ネット裏・センター裏など）を許可する。
+    // 試合ごとの手動同期登録との併用を可能にするため、動画列があっても拒否しない。
     const indexes=new Map();headers.forEach((h,i)=>{if(!indexes.has(h)) indexes.set(h,i);});
     const normalized=[];
     for(const [sourceRow,row] of rows.entries()) {
@@ -217,6 +219,20 @@ function normalizeRows(table, category) {
         const atBatResult=get('打席結果');
         const balls=get('ボールカウント'), strikes=get('ストライクカウント');
         const angles={};
+        if(category==='league'){
+            // 2026/9/12のExcel列名を既存のアングルキーに正規化。
+            // 将来のExcelで「ネット裏」「センター裏」という列名を使う場合も対応する。
+            const directLeagueLinks=[
+                ['ネット裏',['Catcher Link','ネット裏']],
+                ['センター裏',['Center Link','センター裏']],
+                ['一塁側(投手)',['一塁側(投手)']],
+                ['三塁側(投手)',['三塁側(投手)']]
+            ];
+            for(const [angle,columns] of directLeagueLinks){
+                const url=columns.map(get).find(Boolean);
+                if(url) angles[angle]={url};
+            }
+        }
         if(isPractice(category)) for(const name of ['ネット裏','センター裏','一塁側','三塁側','一塁側(投手)','三塁側(投手)']) {const url=get(name);if(url) angles[name]={url};}
         if(sheet) for(const [name,prefix] of Object.entries({'ネット裏':'BackNet','センター裏':'Center','一塁側':'First','三塁側':'Third','一塁側(投手)':'FirstPitcher','三塁側(投手)':'ThirdPitcher'})) {const url=get(prefix+'Link');if(url) angles[name]={url,seconds:get(prefix+'Second')};}
         for(const role of roles) normalized.push({role,sourceRow,pitchInAtBat:get('打席内球数'),category, date, year:dateMatch[1], opponent:sheet?'':role==='pitcher'?get('打者チーム'):get('投手チーム'), batter, pitcher:get(sheet?'投手':'投手名'), batterSide:sheet?'':side(get('打者打席左右')), pitcherSide:sheet?'':side(get('投手投げ手左右')), inning:sheet||!get('イニング')?'':get('イニング')+'回'+get('表/裏'), count:sheet||balls===''||strikes===''?'':balls+'-'+strikes, pitchType:measurementValid?(typeMap[rawType]||rawType):'', speed, pitchResult, atBatResult, result:atBatResult||pitchResult, resultClass:classifyResult(atBatResult||pitchResult), timestamp:sheet?get('Time'):get('タイムスタンプ'), angles});
@@ -287,7 +303,7 @@ const leaguePanels=[];
 const calendarState={month:'',hadDates:false};
 const form=$('searchForm');
 // 既存HTMLを変更せず検索フォームだけを再構築する。
-const filterFields = [['year','年度'],['date','日付'],['category','試合区分'],['opponent','対戦大学'],['pitcher','投手'],['batter','打者'],['pitchType','球種'],['result','打撃結果']];
+const filterFields = [['year','年度'],['date','日付'],['category','試合区分'],['opponent','対戦大学'],['inning','イニング'],['pitcher','投手'],['batter','打者'],['pitchType','球種'],['result','打撃結果']];
 // STEP 33: 全7項目でチェックボックス式の複数選択を可能にする。
 // 同じ項目はOR、異なる項目はAND。元の投球データや公開データの保存形式は変更しない。
 // 保存済みデータの古い分類を参照せず、最新の5分類で都度判定する。
@@ -398,7 +414,7 @@ const panel=document.createElement('details');
 panel.open=true;
 panel.style.cssText='margin-bottom:20px;padding:12px;background:#fff;border:1px solid #b9c5d3;border-radius:6px;font-size:12px;';
 const summary=document.createElement('summary');summary.textContent='野手・投手動画データ読み込み（Excel 1ファイル対応）';summary.style.cssText='font-weight:bold;cursor:pointer;margin-bottom:8px;';panel.append(summary);
-const excelHint=document.createElement('p');excelHint.textContent='5つのシート（リーグ戦／OP戦(A)／OP戦(B)／紅白戦／シートBT）が入ったExcelを1つ選択してください。慶應の打撃・投球データをどちらも読み取ってブラウザ内に一時保存し、「更新終了・一括保存」で初めて閲覧者側へ反映します。';excelHint.style.cssText='line-height:1.6;margin:8px 0 10px';panel.append(excelHint);
+const excelHint=document.createElement('p');excelHint.textContent='5つのシート（リーグ戦／OP戦(A)／OP戦(B)／紅白戦／シートBT）が入ったExcelを1つ選択してください。リーグ戦は「Center Link」「Catcher Link」の各投球URLを優先し、URLがない投球は従来の手動同期情報を使います。慶應の打撃・投球データを一時保存し、「更新終了・一括保存」で閲覧者側に反映します。';excelHint.style.cssText='line-height:1.6;margin:8px 0 10px';panel.append(excelHint);
 const excelLabel=document.createElement('label');excelLabel.textContent='5試合区分まとめて読み込み（.xlsx）';excelLabel.style.cssText='display:block;font-weight:bold;margin:10px 0';
 const excelInput=document.createElement('input');excelInput.type='file';excelInput.accept='.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';excelInput.style.cssText='display:block;width:100%;font-size:12px;margin-top:8px';excelLabel.append(excelInput);panel.append(excelLabel);
 const excelStatus=document.createElement('p');excelStatus.textContent='Excel未読み込み';excelStatus.setAttribute('aria-live','polite');excelStatus.style.cssText='white-space:pre-line;line-height:1.5;overflow-wrap:anywhere';panel.append(excelStatus);
@@ -462,7 +478,8 @@ excelInput.addEventListener('change',async()=>{
             status.textContent=parsed[cat].length.toLocaleString('ja-JP')+'件 Excelから一時読み込み済み';status.style.color='#17633a';
         }
         const total=Object.values(parsed).reduce((v,rows)=>v+rows.length,0);
-        excelStatus.textContent='5シート一括読み込み完了（未公開）\n'+Object.entries(labels).map(([cat,name])=>name+'：'+parsed[cat].length.toLocaleString('ja-JP')+'件').join('／')+'\n合計：'+total.toLocaleString('ja-JP')+'件。リーグ戦同期点：'+remap.kept+'件引継ぎ'+(remap.dropped?'／要再登録'+remap.dropped+'件':'')+'。最後に「更新終了・一括保存」を押してください。';
+        const leagueDirectCount=parsed.league.filter(r=>Object.values(r.angles||{}).some(v=>parseYouTube(v)!==null)).length;
+        excelStatus.textContent='5シート一括読み込み完了（未公開）\n'+Object.entries(labels).map(([cat,name])=>name+'：'+parsed[cat].length.toLocaleString('ja-JP')+'件').join('／')+'\n合計：'+total.toLocaleString('ja-JP')+'件。リーグ戦Excelリンクあり：'+leagueDirectCount+'件。手動同期点：'+remap.kept+'件引継ぎ'+(remap.dropped?'／要再登録'+remap.dropped+'件':'')+'。最後に「更新終了・一括保存」を押してください。';
         excelStatus.style.color='#17633a';
     }catch(e){
         for(const key of Object.keys(labels))dataByCategory[key]=before[key];
@@ -711,8 +728,10 @@ function playableAngles(record) {
     const existing=playableAngleCache.get(record);
     if(existing)return existing;
     const allowed=new Set(allowedAngles(recordView(record)));
+    // リーグ戦：Excelの各投球に直接書いた再生時刻付きリンクを優先。
+    // 空欄や無効URLの場合、以前の手動チャプター同期情報を使用する。
     const angles=record.category==='league'
-        ?Object.fromEntries(angleOrder.filter(a=>allowed.has(a)).map(a=>[a,leagueAngle(record,a)]).filter(([,v])=>v!==null))
+        ?Object.fromEntries(angleOrder.filter(a=>allowed.has(a)).map(a=>[a,parseYouTube(record.angles?.[a])||leagueAngle(record,a)]).filter(([,v])=>v!==null))
         :Object.fromEntries(Object.entries(record.angles||{}).filter(([key])=>allowed.has(key)).map(([key,val])=>[key,parseYouTube(val)]).filter(([,val])=>val!==null));
     playableAngleCache.set(record,angles);
     return angles;
@@ -1060,7 +1079,8 @@ function setupLeaguePanel(view) {
     button('選択した投球の基準・中断点を削除',()=>{const r=chosen(),key=anchorSlot(r,angle.value);leagueAnchors.set(key,(leagueAnchors.get(key)||[]).filter(a=>a.row!==r.sourceRow));});
     panel.after(box);box.dataset.view=view;leaguePanels.push(box);box.hidden=true;updateMatches();return updateMatches;
 }
-const refreshLeaguePanel=adminMode?(()=>{const pitcher=setupLeaguePanel('pitcher'),batter=setupLeaguePanel('batter');return (preferred)=>{pitcher(preferred);batter(preferred);};})():()=>{};
+// STEP 41: 野手の手動動画登録UIを廃止。保存済み同期点は再生用に維持し、投手用登録UIのみ表示する。
+const refreshLeaguePanel=adminMode?(()=>{const pitcher=setupLeaguePanel('pitcher');return (preferred)=>{pitcher(preferred);};})():()=>{};
 leagueDraftPending=()=>leagueDraftChecks.some(fn=>fn());
 populateFilters();
 
@@ -1354,6 +1374,7 @@ if(adminMode){
         activeView=view;
         for(const [key] of filterFields){filterSelections[key].clear();filterPanels[key].query.value='';filterPanels[key].details.open=false;}
         filterPanels.pitchType.group.style.display=view==='pitcher'?'':'none';
+        filterPanels.inning.group.style.display=view==='pitcher'?'':'none';
         for(const box of leaguePanels)box.hidden=!adminMode||box.dataset.view!==view||panel.hidden;
         current.textContent=(view==='pitcher'?'投手動画':'野手動画')+' 検索';
         landing.hidden=true;switcher.hidden=false;document.body.style.overflow='';
